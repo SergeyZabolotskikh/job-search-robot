@@ -1089,6 +1089,37 @@ class LimitNoticeTests(unittest.TestCase):
         self.assertIn("Other keys: 6", out)
         self.assertNotIn("key-a", out)                                      # account ids are not printed
 
+    def test_account_shows_serpapis_own_numbers_when_serper_is_the_default(self):
+        self.use_limit(250)
+        self.search.write_text(self.search.read_text(encoding="utf-8").replace(
+            "[google]\n", '[google]\nsource = "serper"\n', 1), encoding="utf-8")
+        args = ["account", "--positions", str(POSITIONS), "--search-config", str(self.search), "--history",
+                str(self.history), "--output", str(self.output), "--env-file", str(Path(self.temp.name) / "missing.yaml")]
+
+        def account(serpapi_key, client):
+            out = io.StringIO()
+            with patch.object(cli, "SerpApiClient", return_value=client), \
+                    patch.object(cli, "SerperClient", side_effect=AssertionError("Serper asked for SerpApi's numbers")), \
+                    patch.object(app.getpass, "getpass", side_effect=AssertionError("asked for a key")), \
+                    patch.dict("os.environ", {"SERPAPI_API_KEY": serpapi_key, "SERPER_API_KEY": "fixture-secret"}), \
+                    contextlib.redirect_stdout(out):
+                return app.main(args), out.getvalue()
+
+        code, out = account("fixture-secret", FakeClient([], used=120, left=130))
+        self.assertEqual(code, 0)
+        self.assertIn("SerpApi's count: 120 used, 130 left", out)
+        self.assertIn("run and sweep use Serper", out)
+        self.assertNotIn("stop at the 130", out)                             # SerpApi's rest doesn't limit Serper runs
+        self.assertEqual(account("fixture-secret", FakeClient([], price=75.0))[0], 0)   # nor does a paid SerpApi plan
+        broken = FakeClient([])
+        broken.account = lambda: (_ for _ in ()).throw(app.ProviderError("SerpApi rejected the API key."))
+        for key, client, shown in (("", FakeClient([]), "SerpApi: no key set"),      # a Serper-only user
+                                   ("fixture-secret", broken, "SerpApi: unavailable (SerpApi rejected the API key.)")):
+            code, out = account(key, client)
+            self.assertEqual(code, 0)
+            self.assertIn(shown, out)
+            self.assertIn("Serper: ", out)
+
     def test_user_is_told_when_serpapi_refuses_a_search(self):
         code, fake, out, _ = self.main("run", [app.ProviderError("out of searches", fatal=True, quota=True)])
         self.assertEqual((code, len(fake.calls)), (2, 1))

@@ -159,33 +159,48 @@ def paid_plan_refusal(account: Account, settings: Settings) -> str:
 
 
 def show_account(args, settings: Settings, history_path: Path) -> int:
-    """Free: the key's plan and SerpApi's count, then what the tool sent per key this month."""
-    client = api_client(args, settings)
-    if client is None:
-        return 1
-    account = read_account(client, history_path)
-    print("SerpApi account (this check is free and uses no search):")
-    print(f"  Plan: {account.plan}, ${account.monthly_price:g} a month")
-    print(f"  SerpApi's count: {account.month_used} used, {account.plan_left} left on the plan, "
-          f"{account.extra_credits} extra credits")
-    if account.renewal:
-        print(f"  Plan renews on: {account.renewal}")
+    """Free: the key's plan and SerpApi's count, then what the tool sent per key this month. These are always
+    SerpApi's numbers, also when searches use Serper; a Serper user's SerpApi key may be missing or refused."""
+    uses_serper, account = settings.source == "serper", None
+    load_local_env(args.env_file)
+    if uses_serper and not os.environ.get("SERPAPI_API_KEY", "").strip():
+        print("SerpApi: no key set")
+    else:
+        client = api_client(args, settings, "serpapi")
+        if client is None:
+            return 1
+        try:
+            account = read_account(client, history_path)
+        except ProviderError as exc:
+            if not uses_serper:
+                raise
+            print(f"SerpApi: unavailable ({exc})")
     store = ResultStore(history_path)
     try:
         sent = store.searches_by_account()
         serper_sent = store.searches_this_month(provider="serper")
     finally:
         store.close()
-    print("Searches the tool sent this month (cached and failed ones included):")
-    print(f"  This key: {sent.pop(account.account_id, 0)}")
-    if "" in sent:
-        print(f"  Before keys were recorded: {sent.pop('')}")
-    if sent:
-        print(f"  Other keys: {sum(sent.values())}")
+    if account:
+        print("SerpApi account (this check is free and uses no search):")
+        print(f"  Plan: {account.plan}, ${account.monthly_price:g} a month")
+        print(f"  SerpApi's count: {account.month_used} used, {account.plan_left} left on the plan, "
+              f"{account.extra_credits} extra credits")
+        if account.renewal:
+            print(f"  Plan renews on: {account.renewal}")
+        print("SerpApi searches the tool sent this month (cached and failed ones included):")
+        print(f"  This key: {sent.pop(account.account_id, 0)}")
+        if "" in sent:
+            print(f"  Before keys were recorded: {sent.pop('')}")
+        if sent:
+            print(f"  Other keys: {sum(sent.values())}")
     print("Other search services (this check sends no search):")
     for line in other_services(settings.timeout_seconds):
         print(f"  {line}")
-    print(f"  The tool sent {serper_sent} Serper searches this month (run or sweep with --source serper).")
+    print(f"  The tool sent {serper_sent} Serper searches this month.")
+    print(f"\nrun and sweep use {SOURCE_NAMES[settings.source]} unless you add --source.")
+    if uses_serper:   # SerpApi's plan limits only a run with --source serpapi, and that run checks it
+        return 0
     refusal = paid_plan_refusal(account, settings)
     if refusal:
         print(f"\n{refusal}", file=sys.stderr)
@@ -259,9 +274,9 @@ def print_plan(queries, planned, settings) -> None:
               f"{q.family}: {', '.join(q.titles)}{flag}")
 
 
-def api_client(args, settings: Settings) -> SerpApiClient | SerperClient | None:
+def api_client(args, settings: Settings, source: str) -> SerpApiClient | SerperClient | None:
     load_local_env(args.env_file)  # local.env.yaml; real environment variables win
-    if args.source == "serper":
+    if source == "serper":
         key = os.environ.get("SERPER_API_KEY", "").strip()
         if not key:
             print("A Serper API key is required. Add SERPER_API_KEY to local.env.yaml "
@@ -294,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         name = SOURCE_NAMES[source]
         if args.command != "preview":  # before planning: the service's own numbers set the budget
             ensure_writable(workbook)  # before asking for the key or spending credits
-            client = api_client(args, settings)
+            client = api_client(args, settings, source)
             if client is None:
                 return 1
             settle_count(history_path, source)

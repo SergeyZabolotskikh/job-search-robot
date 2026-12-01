@@ -339,7 +339,7 @@ how many leads were hidden and why.
 | `refresh` | no | Re-reads Status/Note, checks new job pages, re-applies the filters, rewrites the workbook. Use it after editing filters. |
 | `refresh --recheck` | no | Also opens every job page again, to find jobs closed since. It opens them all in one go (a few minutes for a few hundred jobs). Until a page is read again, its earlier result stays, and a page that can't be read keeps it, so a job already known to be closed or abroad stays hidden. |
 | `sweep` | yes, one per query | Searches every enabled query once and writes `results/query_report_<date>_<time>.xlsx`: what each query returned, with a Google link for a manual check. Use it to tune titles and platforms. |
-| `account` | no | Shows SerpApi's plan, price, searches used and left, what the tool sent per key this month, and Tavily and Serper credits if their keys are set. |
+| `account` | no | Shows SerpApi's plan, price, searches used and left, what the tool sent per key this month, and Tavily and Serper credits if their keys are set. These are SerpApi's own numbers also when you search with Serper; without a SerpApi key it shows the other services only. |
 
 Run them as `uv run job-search-robot <command>`. Useful options:
 
